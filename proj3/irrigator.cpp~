@@ -1,0 +1,559 @@
+// CMSC 341 - Fall 2025 - Project 3
+#include "irrigator.h"
+/********************************************
+ ** File: irrigator.cpp
+ ** Project: CMSC 341, Project 3 Fall 2025
+ ** Author: Gabriel Gyaase
+ ** Date: 10/30/2025
+ ** Section: 3
+ ** Email: ggyaase1@umbc.edu
+ **
+ ** Creates the Region and Irrigator
+ ** objects, and the functions in order to
+ ** manage each of those objects.
+ *******************************************/
+
+// Name: Region()
+// Description: Regions are Leftist/Skew Heaps of Crops
+// Preconditions: None
+// Postconditions: An empty Region is created.
+Region::Region(){ 
+  m_heap = nullptr;
+  m_size = 0;
+  // m_priorFunc = priorityFn1; // Default priority for now
+  m_heapType = NOTYPE;
+  m_structure = NOSTRUCT;
+  m_regPrior = 1; // Not sure what the "default value" here is. Come back to this. 
+}
+
+// Name: Region()
+// Description: Regions are Leftist/Skew Heaps of Crops
+// Preconditions: None
+// Postconditions: A region with the provided legal information is created.
+Region::Region(prifn_t priFn, HEAPTYPE heapType, STRUCTURE structure, int regPrior)
+{
+  if ((structure == NOSTRUCT) || (heapType == NOTYPE) || (priFn == nullptr)){
+      // Creates an empty object if invalid parameters.
+      m_heap = nullptr;
+      m_size = 0;
+      m_priorFunc = nullptr;
+      m_heapType = NOTYPE;
+      m_structure = NOSTRUCT;
+      m_regPrior = 0;
+  } else {
+      // If all parameters are valid, constructs a copied object.
+      m_heap = nullptr;
+      m_size = 0;
+      m_priorFunc = priFn;
+      m_heapType = heapType;
+      m_structure = structure;
+      m_regPrior = regPrior;
+  }
+}
+
+// Name: ~Region()
+// Description: Deallocates the Crop within the Region object.
+// Preconditions: None
+// Postconditions: The region is deallocated and its values are 
+//                 set to their default values.
+Region::~Region() 
+{
+  clear();
+  m_heap = nullptr;
+  m_size = 0;
+  m_priorFunc = nullptr; // What exactly is the default priority function?
+  m_heapType = NOTYPE;
+  m_structure = NOSTRUCT;
+  m_regPrior = 0;
+}
+
+// Name:clear()
+// Description: Deletes all crops
+// Preconditions: A region exists.
+// Postconditions: Deallocates each root.
+void Region::clear() {
+  deleteAllCrops(m_heap);
+}
+
+// Name: deleteAllCrops()
+// Description: Deletes all crops by deallocating them
+// Preconditions: A region exists.
+// Postconditions: Deallocates each root recursively.
+void Region::deleteAllCrops(Crop* root){
+  if (!root){
+    return;
+  } else {
+    if (root->m_left){
+      // Deletes all left nodes of root
+      deleteAllCrops(root->m_left);
+      root->m_left = nullptr;
+    }
+    if (root->m_right){
+      // Deletes all right nodes of root.
+      deleteAllCrops(root->m_right);
+      root->m_right = nullptr;
+    }
+  }
+  delete root;
+  root = nullptr;
+}
+
+// Name: Region() copy constructor
+// Description: Copies a Region given a similar one.
+// Preconditions: A region exists
+// Postconditions: A new identical region is created using the original's 
+//                 information.
+Region::Region(const Region& rhs) {
+  // Initializes original variables
+  m_priorFunc = rhs.getPriorityFn();
+  m_heapType = rhs.getHeapType();
+  m_structure = rhs.getStructure();
+  m_regPrior = rhs.m_regPrior;
+  m_size = 0;
+  m_heap = nullptr;
+  insertAllCrops(rhs.m_heap);
+}
+
+// Name: operator=
+// Description: Sets one region equal to another.
+// Preconditions: Two regions exist.
+// Postconditions: One is changed so that it has the other's values.
+Region& Region::operator=(const Region& rhs) {
+  // Virtually the same as the copy constructor
+  if (this != &rhs){
+    m_priorFunc = rhs.m_priorFunc;
+    m_heapType = rhs.m_heapType;
+    m_structure = rhs.m_structure;
+    m_regPrior = rhs.m_regPrior;
+    deleteAllCrops(m_heap); // Deletes all current crops in m_heap.
+    m_size = 0;
+    m_heap = nullptr;
+    insertAllCrops(rhs.m_heap); // Inserts all of rhs' Crops in m_heap.
+  }
+  return *this;
+}
+
+// Name: mergeWithQueue()
+// Description: Merges two different heaps
+// Preconditions: Two regions exist.
+// Postconditions: One region's values is added the other, and is deleted.
+void Region::mergeWithQueue(Region& rhs) {
+  // Merge queues from rhs to this one.
+  // Throw a domain_error exception if the
+  //     the priority functions, or data
+  //     structures are different.
+  // You also cannot merge a heap with itself.
+  if (this != &rhs){
+      if ((this->m_priorFunc != rhs.m_priorFunc) || \
+      (this->m_structure != rhs.m_structure)){
+          throw domain_error("Heap types don't match.");
+      }
+      // Insert all of the values from rhs, then delete them.
+      insertAllCrops(rhs.m_heap);
+      rhs.deleteAllCrops(rhs.m_heap);
+  }
+  /*
+  else {
+    throw domain_error("Heaps can't merge with itself.");
+  }
+  */
+}
+
+// Name:insertAllCrops()
+// Description: Adds all crops to a given root.
+// Preconditions: The crop given is not nullptr.
+// Postconditions: That crops and its children are added to the root.
+void Region::insertAllCrops(Crop* root){
+    // Post-order traversal
+    if (!root){
+      return;
+    }
+    insertCrop(*root);
+    if (root->m_left){
+      insertAllCrops(root->m_left);
+    }
+    if (root->m_right){
+      insertAllCrops(root->m_right);
+    }
+}
+
+// Name:insertCrop()
+// Description: Inserts a Crop
+// Preconditions: A crop object exists
+// Postconditions: That crop is added to the Region heap.
+bool Region::insertCrop(const Crop& crop) {
+  if ((m_structure == NOSTRUCT) || (m_heapType == NOTYPE) \
+  || (m_priorFunc == nullptr)){
+    // Rejects crop if it has illegal values.
+    return false;
+  }
+  if (m_priorFunc(crop) <= 0){
+    return false;
+  } else {
+    // cout << "Creating new Crop object" << endl;
+    Crop* newCrop = new Crop(crop.m_cropID, crop.m_temperature, \
+                             crop.m_moisture, crop.m_time, crop.m_type);
+    // cout << "Adding new object to heap." << endl;
+    m_heap = mergeHeaps(m_heap, newCrop);
+    m_size++;
+    return true;
+  }
+  return false;
+}
+
+// Name:numCrops()
+// Description: Returns number of crops
+// Preconditions: None
+// Postconditions: Returns number of crops.
+int Region::numCrops() const {
+  return m_size;
+}
+
+// Name:c getPriorityFn()
+// Description: Returns priority function
+// Preconditions: None
+// Postconditions: Returns priority function
+prifn_t Region::getPriorityFn() const {
+  return m_priorFunc;
+}
+
+// Name: getNextCrop()
+// Description: Deletes node at root, then return the new head.
+// Preconditions: At least one node exists.
+// Postconditions: Returns the new head. Not sure what happens if nullptr.
+Crop Region::getNextCrop() {
+  if (!m_heap){
+    // Throw exception error if queue is empty.
+    throw out_of_range("Queue is empty.");
+  }
+  // Delete the top node (highest priority)
+  Crop* toDelete = m_heap;
+  delete toDelete;
+  m_size--;
+  // Returns the new highest priority crop.
+  m_heap = mergeHeaps(m_heap->m_left, m_heap->m_right);
+  return *m_heap;
+}
+
+// Name: mergeHeaps()
+// Description: Merges two heaps to each other
+// Preconditions: Two Crop heaps exist.
+// Postconditions: One node gets the nodes from both heaps.
+Crop* Region::mergeHeaps(Crop* node1, Crop* node2){
+  if (!node1){
+    return node2;
+  }
+  if (!node2){
+    return node1;
+  }
+  if (m_heapType == MINHEAP){
+    if (m_priorFunc(*node1) > m_priorFunc(*node2)){
+      swapNodes(node1, node2);
+    }
+  } else if (m_heapType == MAXHEAP){
+    if (m_priorFunc(*node1) < m_priorFunc(*node2)){
+      swapNodes(node1, node2);
+    }
+  } else {
+    return nullptr;
+  }
+  if (m_structure == LEFTIST){
+    node1->m_right = mergeHeaps(node1->m_right, node2);
+    if (!node1->m_left){
+      node1->m_left = node1->m_right;
+      node1->m_right = nullptr;
+      node1->m_npl = 0;
+    } else {
+      if ((node1->m_right) && (node1->m_left->m_npl < node1->m_right->m_npl)){
+        swapNodes(node1->m_left, node1->m_right);
+      }
+      node1->m_npl = updateNPL(node1);
+    }
+  } else if (m_structure == SKEW){
+    // cout << "SKEW: Swaps left and right children." << endl;
+    swapNodes(node1->m_left, node1->m_right);
+    // cout << "SKEW: Merges left child and second node." << endl;
+    node1->m_left = mergeHeaps(node1->m_left, node2);
+  } else {
+    return nullptr;
+  }
+  // Consider throwing in error if skew is incorrect.
+  return node1;
+}
+
+int Region::updateNPL(Crop* root){
+  if (!root){
+    // If the root doesn't exist, return 0.
+    return 0;
+  }
+  if ((!root->m_left) || (!root->m_right)){
+    // If it doesn't have both children, NPL = 0;
+    root->m_npl = 0;
+    return 0;
+  }
+  // cout << root << " " << root->m_left << " " << root->m_right << endl;
+  // Otherwise, the NPL is the number of nodes/edges it takes to get to null.
+  root->m_npl = min(updateNPL(root->m_left), updateNPL(root->m_right)) + 1;
+  return root->m_npl;
+}
+
+void Region::swapNodes(Crop*& NodeA, Crop*& NodeB) {
+    Crop* temp = NodeA;
+    NodeA = NodeB;
+    NodeB = temp;
+}
+
+void Region::setPriorityFn(prifn_t priFn, HEAPTYPE heapType) {
+  m_priorFunc = priFn;
+  m_heapType = heapType;
+  // Restructure the heap afterwards.
+  restructureHeap(m_heap);
+}
+void Region::setStructure(STRUCTURE structure){
+  m_structure = structure;
+  // Restructure the heap here.
+  restructureHeap(m_heap);
+}
+
+STRUCTURE Region::getStructure() const {
+  return m_structure;
+}
+
+HEAPTYPE Region::getHeapType() const {
+  return m_heapType;
+}
+
+// Name: restructureHeap
+// Description: Recreates heap with a changed structure.
+// Preconditions: None
+// Postconditions: Heap is recreated.
+void Region::restructureHeap(Crop*& root){
+   /*
+    1. Use Crop*&
+    2. Return if nullptr
+    3. Store left and right references as Crop*
+    4. Set Crop's actual m_left/m_right to nullptr.
+    5. Merge m_heap with Crop.
+    6. Use Function with the left and right references.
+    */
+  if (!root){
+    return;
+  }
+  Crop* leftChild = root->m_left;
+  Crop* rightChild = root->m_right;
+  root->m_left = nullptr;
+  root->m_right = nullptr;
+  m_heap = mergeHeaps(m_heap, root);
+  restructureHeap(leftChild);
+  restructureHeap(rightChild);
+}
+
+void Region::printCropsQueue() const {
+  // Prints queue contents using pre-order traversal.
+  printCrops(m_heap);
+}
+
+void Region::printCrops(Crop* root) const{
+  if (!root){
+    return;
+  }
+  cout << "[" << m_priorFunc(*root) << "] " << *root << endl;
+  if (root->m_left){
+    printCrops(root->m_left);
+  }
+  if (root->m_right){
+    printCrops(root->m_right);
+  }
+}
+
+void Region::dump() const {
+  if (m_size == 0) {
+    cout << "Empty heap.\n" ;
+  } else {
+    cout << "Region " << m_regPrior << ": => ";
+    dump(m_heap);
+  }
+  cout << endl;
+}
+void Region::dump(Crop *pos) const {
+  if ( pos != nullptr ) {
+    cout << "(";
+    dump(pos->m_left);
+    if (m_structure == SKEW)
+        cout << m_priorFunc(*pos) << ":" << pos->m_cropID;
+    else
+        cout << m_priorFunc(*pos) << ":" << pos->m_cropID << ":" << pos->m_npl;
+    dump(pos->m_right);
+    cout << ")";
+  }
+}
+
+ostream& operator<<(ostream& sout, const Crop& crop) {
+  sout << "Crop ID: " << crop.getCropID() 
+        << ", current temperature: " << crop.getTemperature()
+        << ", current soil moisture: " << crop.getMoisture() << "%"
+        << ", current time: " << crop.getTimeString()
+        << ", plant type: " << crop.getTypeString();
+  return sout;
+}
+
+//////////////////////////////////////////////////////////////
+Irrigator::Irrigator(int size){
+  
+  m_capacity = size;
+  m_size = 0;
+  m_heap = new Region[size + 1];
+}
+
+Irrigator::~Irrigator(){
+    delete[] m_heap;
+    m_heap = nullptr;
+    m_size = 1;
+    m_capacity = 0;
+}
+
+
+bool Irrigator::addRegion(Region & aRegion){
+  if ((m_size + 1) < m_capacity){
+    m_size++;
+    m_heap[m_size] = aRegion;
+    bubbleUp(m_size);
+    return true;
+  } else {
+    // Consider throwing an overflow error
+    return false;
+  }
+}
+
+bool Irrigator::getRegion(Region & aRegion){
+  // Removes region with the most priority.
+  if (m_size == 0){
+      // Consider throwing underflow error
+      return false;
+  }
+  aRegion = m_heap[ROOTINDEX];
+  m_heap[ROOTINDEX] = m_heap[m_size];
+  m_size--;
+  bubbleDown(ROOTINDEX);
+  return true;
+}
+
+bool Irrigator::getNthRegion(Region & aRegion, int n){
+  // Removes region with nth priority.
+  if ((n <= 0) || (n > m_size) || (m_size == 0)){
+      // Consider throwing an error.
+      return false;
+  }
+  aRegion = m_heap[n];
+  m_heap[n] = m_heap[m_size];
+  m_size--;
+  bubbleDown(n);
+  return true;
+}
+
+void Irrigator::dump(){
+    dump(ROOTINDEX);
+    cout << endl;
+}
+
+void Irrigator::dump(int index){
+  if (index <= m_size){
+    cout << "(";
+    dump(index*2);
+    cout << m_heap[index].m_regPrior;
+    dump(index*2 + 1);
+    cout << ")";
+  }
+}
+
+bool Irrigator::setPriorityFn(prifn_t priFn, HEAPTYPE heapType, int n){
+  // Sets the priority function and heaptype of the Region at index n.
+    if ((n <= 0) || (n > m_size)){
+      return false;
+    }
+    m_heap[n].setPriorityFn(priFn, heapType);
+    return true;
+}
+
+bool Irrigator::setStructure(STRUCTURE structure, int n){
+  // Sets the structure of the Region at index n.
+  if ((n <= 0) || (n > m_size)){
+    return false;
+  }
+  m_heap[n].setStructure(structure);
+  return true;
+}
+
+bool Irrigator::getCrop(Crop & aCrop){
+  // Dequeues the highest priority Crop from the highest priority Region
+  // If it works, returns true;
+  // If there are empty Region objects with a higher priority in the way,
+  // delete them as well.
+  // How do I know if they're empty?
+  if (m_size == 0){
+    return false;
+  }
+  Region firstRegion = m_heap[ROOTINDEX];
+  if ((firstRegion.m_structure == NOSTRUCT) || \
+      (firstRegion.m_heapType == NOTYPE)){
+      while ((firstRegion.m_structure == NOSTRUCT) || \
+             (firstRegion.m_heapType == NOTYPE)){
+          // If it's an empty object, remove until there isn't one.
+          m_heap[ROOTINDEX] = m_heap[m_size];   
+          m_size--;
+          bubbleDown(ROOTINDEX);
+          firstRegion = m_heap[ROOTINDEX];
+      }
+  }
+  if (!firstRegion.m_heap){
+    // If there is no heap within the Region, you can't get the crop from it.
+    return false;
+  }
+  try {
+    firstRegion.getNextCrop();
+    return true;
+  } catch (const std::out_of_range& rangeErr){
+    cerr << rangeErr.what() << endl;
+    return false;
+  }
+  //Return false to catch all.
+  return false;
+}
+
+void Irrigator::bubbleDown(int index){
+    int smallest = index;
+    int leftChild = 2 * index;
+    int rightChild = 2 * index + 1;
+
+    if ((leftChild <= m_size) && \
+      (m_heap[leftChild].m_regPrior < m_heap[smallest].m_regPrior)) {
+        smallest = leftChild;
+    }
+
+    if ((rightChild < m_size) && \
+      (m_heap[rightChild].m_regPrior < m_heap[smallest].m_regPrior)){
+        smallest = rightChild;
+    }
+
+    if (smallest != index) {
+        swapRegions(m_heap[index], m_heap[smallest]);
+        bubbleDown(smallest);
+    }
+}
+
+void Irrigator::bubbleUp(int index){
+    if (index == ROOTINDEX){
+        return;
+    }
+    int parentIndex = index / 2;
+    if (m_heap[index].m_regPrior < m_heap[parentIndex].m_regPrior){
+        swapRegions(m_heap[index], m_heap[parentIndex]);
+    }
+    bubbleUp(parentIndex);
+}
+
+void Irrigator::swapRegions(Region& RegionA, Region& RegionB) {
+    Region temp = RegionA;
+    RegionA = RegionB;
+    RegionB = temp;
+}
